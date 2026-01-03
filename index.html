@@ -1,0 +1,302 @@
+<!DOCTYPE html>
+<html lang="ar" dir="rtl">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>COD10 Chat</title>
+
+<script src="https://unpkg.com/peerjs@1.5.2/dist/peerjs.min.js"></script>
+<link href="https://fonts.googleapis.com/css2?family=Cairo:wght@400;700;900&display=swap" rel="stylesheet">
+
+<style>
+*{box-sizing:border-box}
+body{
+margin:0;
+font-family:Cairo;
+background:linear-gradient(135deg,#0f2027,#203a43,#2c5364);
+color:#fff;
+height:100vh;
+}
+
+/* ===== Auth ===== */
+#auth,#app{
+height:100vh;
+display:flex;
+align-items:center;
+justify-content:center;
+}
+
+.card{
+background:rgba(255,255,255,0.08);
+backdrop-filter:blur(15px);
+padding:25px;
+border-radius:22px;
+width:95%;
+max-width:380px;
+box-shadow:0 0 40px rgba(0,0,0,.5);
+}
+
+h2{text-align:center;margin:0 0 15px}
+
+input,button{
+width:100%;
+padding:14px;
+margin-top:10px;
+border:none;
+border-radius:14px;
+font-family:Cairo;
+font-size:15px;
+}
+
+input{background:#111;color:#fff}
+button{
+background:linear-gradient(135deg,#00f2ff,#0077ff);
+color:#000;
+font-weight:900;
+cursor:pointer;
+transition:.3s;
+}
+button:hover{transform:scale(1.04)}
+
+.small{opacity:.7;font-size:13px;text-align:center;margin-top:8px}
+
+/* ===== App ===== */
+#app{display:none}
+.layout{
+display:flex;
+width:100%;
+height:100%;
+}
+
+.users{
+width:220px;
+background:rgba(0,0,0,.4);
+padding:15px;
+overflow:auto;
+}
+.users h4{margin:0 0 10px;color:#00f2ff}
+
+.chatWrap{
+flex:1;
+display:flex;
+flex-direction:column;
+}
+
+.top{
+display:flex;
+justify-content:space-between;
+align-items:center;
+padding:10px 15px;
+background:rgba(0,0,0,.4);
+}
+
+.leave{
+background:#ff3b3b;
+color:white;
+border-radius:12px;
+padding:8px 14px;
+border:none;
+cursor:pointer;
+}
+
+#chat{
+flex:1;
+padding:15px;
+overflow-y:auto;
+display:flex;
+flex-direction:column;
+}
+
+.msg{
+max-width:80%;
+padding:10px 14px;
+border-radius:16px;
+margin-bottom:8px;
+}
+.me{
+align-self:flex-end;
+background:linear-gradient(135deg,#00f2ff,#0077ff);
+color:#000;
+}
+.other{
+align-self:flex-start;
+background:#111;
+}
+
+.controls{
+display:flex;
+gap:8px;
+padding:10px;
+background:rgba(0,0,0,.4);
+}
+.controls input{flex:1}
+
+@media(max-width:700px){
+.users{display:none}
+}
+</style>
+</head>
+
+<body>
+
+<!-- AUTH -->
+<div id="auth">
+<div class="card">
+<h2>💬 COD10 CHAT</h2>
+
+<input id="name" placeholder="اسمك">
+<input id="room" placeholder="رقم الغرفة (أرقام فقط)">
+<input id="pass" placeholder="كلمة المرور">
+
+<button onclick="createRoom()">➕ إنشاء غرفة</button>
+<button onclick="joinRoom()">➡️ دخول غرفة</button>
+<button onclick="joinPublic()">🌍 الغرفة العامة</button>
+
+<div class="small">غرف غير محدودة • بدون تسجيل</div>
+</div>
+</div>
+
+<!-- APP -->
+<div id="app">
+<div class="layout">
+
+<div class="chatWrap">
+<div class="top">
+<div>
+<div id="roomLabel"></div>
+<small id="count"></small>
+</div>
+<button class="leave" onclick="leaveRoom()">خروج</button>
+</div>
+
+<div id="chat"></div>
+
+<div class="controls">
+<input id="text" placeholder="اكتب رسالة..." onkeypress="if(event.key==='Enter')sendMsg()">
+<button onclick="sendMsg()">➤</button>
+</div>
+</div>
+
+<div class="users">
+<h4>👥 المتصلون</h4>
+<div id="userList"></div>
+</div>
+
+</div>
+</div>
+
+<script>
+let peer,myId,myName,roomID,roomPass,isHost=false;
+let conns={},users={};
+
+const chat=document.getElementById("chat");
+
+function genRoom(){return Math.floor(100000+Math.random()*900000)}
+
+function createRoom(){
+myName=name.value;
+roomID=room.value||genRoom();
+roomPass=pass.value;
+if(!myName||!/^\d+$/.test(roomID)||!roomPass) return alert("تحقق من البيانات");
+isHost=true;
+start();
+}
+
+function joinRoom(){
+myName=name.value;
+roomID=room.value;
+roomPass=pass.value;
+if(!myName||!/^\d+$/.test(roomID)||!roomPass) return alert("تحقق من البيانات");
+start();
+}
+
+function joinPublic(){
+name.value=name.value||"زائر";
+room.value="999999";
+pass.value="public";
+joinRoom();
+}
+
+function start(){
+auth.style.display="none";
+app.style.display="flex";
+roomLabel.innerText="غرفة "+roomID;
+
+peer=isHost?new Peer(roomID):new Peer();
+
+peer.on("open",id=>{
+myId=id;
+users[id]=myName;
+updateUsers();
+if(!isHost){
+let c=peer.connect(roomID);
+setup(c,true);
+}
+});
+
+peer.on("connection",c=>setup(c,false));
+}
+
+function setup(c,client){
+c.on("open",()=>{
+conns[c.peer]=c;
+if(client) c.send({t:"auth",n:myName,p:roomPass});
+});
+
+c.on("data",d=>{
+if(d.t==="auth"){
+if(d.p!==roomPass){c.close();return}
+users[c.peer]=d.n;
+broadcast();
+}
+if(d.t==="users"){users=d.u;updateUsers()}
+if(d.t==="msg") addMsg(d.n,d.m,false);
+if(d.t==="leave"){delete users[d.id];updateUsers()}
+});
+
+c.on("close",()=>{
+delete users[c.peer];
+delete conns[c.peer];
+updateUsers();
+});
+}
+
+function broadcast(){
+updateUsers();
+for(let i in conns) conns[i].send({t:"users",u:users});
+}
+
+function sendMsg(){
+if(!text.value) return;
+addMsg("أنا",text.value,true);
+for(let i in conns) conns[i].send({t:"msg",n:myName,m:text.value});
+text.value="";
+}
+
+function addMsg(u,m,me){
+let d=document.createElement("div");
+d.className="msg "+(me?"me":"other");
+d.innerText=u+": "+m;
+chat.appendChild(d);
+chat.scrollTop=chat.scrollHeight;
+}
+
+function updateUsers(){
+userList.innerHTML="";
+Object.values(users).forEach(u=>{
+let d=document.createElement("div");
+d.innerText="• "+u;
+userList.appendChild(d);
+});
+count.innerText="👥 "+Object.keys(users).length;
+}
+
+function leaveRoom(){
+for(let i in conns) conns[i].send({t:"leave",id:myId});
+peer.destroy();
+location.reload();
+}
+</script>
+
+</body>
+</html>
